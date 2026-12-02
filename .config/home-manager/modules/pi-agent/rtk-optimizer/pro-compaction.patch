@@ -1,0 +1,378 @@
+--- a/src/output-compactor.ts
++++ b/src/output-compactor.ts
+@@ -1,4 +1,5 @@
+ import { getAgentDir } from "@earendil-works/pi-coding-agent";
++import { filterMinimalLineIndices } from "./techniques/source.js";
+ import { homedir } from "node:os";
+ import { dirname, join, resolve, sep } from "node:path";
+ import {
+@@ -69,8 +70,8 @@
+ 	"source:",
+ ] as const;
+ 
++const PRO_READ_LINE_PATTERN = /^([a-z]{5})│(.*)$/;
+ const READ_EXACT_OUTPUT_LINE_THRESHOLD = 80;
+-const READ_COMPACTION_BANNER_PREFIX = "[RTK compacted output:";
+ const ANCHORED_READ_LINE_MIN_MATCHES = 2;
+ const ANCHORED_READ_LINE_MIN_RATIO = 0.5;
+ const ANCHORED_READ_LINE_SAMPLE_LIMIT = 200;
+@@ -232,7 +233,8 @@
+ }
+ 
+ function looksLikeAnchoredReadOutput(text: string): boolean {
+-	return looksLikeAnchoredLineOutput(text, parseAnchoredReadLineNumber);
++	return text.split("\n").some((line) => PRO_READ_LINE_PATTERN.test(line)) ||
++		looksLikeAnchoredLineOutput(text, parseAnchoredReadLineNumber);
+ }
+ 
+ function shouldPreserveExactReadOutput(
+@@ -248,30 +250,26 @@
+ 		return true;
+ 	}
+ 
+-	if (config.outputCompaction.preserveExactSkillReads && isSkillReadPath(normalizePath(input))) {
++	if (config.outputCompaction.preserveExactSkillReads && (isSkillReadPath(normalizePath(input)) || /(?:^|[/\\])SKILL\.md$/i.test(normalizePath(input)))) {
+ 		return true;
+ 	}
+ 
+ 	return countLines(text) <= READ_EXACT_OUTPUT_LINE_THRESHOLD;
+ }
+ 
+-function shouldApplyReadSourceFiltering(text: string, config: RtkIntegrationConfig): boolean {
+-	const compaction = config.outputCompaction;
+-	const lineCount = countLines(text);
+ 
+-	return (
+-		(compaction.smartTruncate.enabled && lineCount > compaction.smartTruncate.maxLines) ||
+-		(compaction.truncate.enabled && text.length > compaction.truncate.maxChars)
+-	);
+-}
+-
+ function extractAnchoredReadParts(text: string): AnchorSafeReadParts | undefined {
+ 	if (!looksLikeAnchoredReadOutput(text)) {
+ 		return undefined;
+ 	}
+ 
+ 	const { lines, trailingNewline } = splitReadLines(text);
+-	const parsedLines = lines.map((line) => parseAnchoredReadLine(line));
++	const isPro = lines.some((line) => PRO_READ_LINE_PATTERN.test(line));
++	const parsedLines = lines.map((line, index): AnchoredReadLine | undefined => {
++		if (!isPro) return parseAnchoredReadLine(line);
++		const match = line.match(PRO_READ_LINE_PATTERN);
++		return match ? { lineNumber: index + 1, content: match[2]!, originalLine: line } : undefined;
++	});
+ 	const firstAnchorIndex = parsedLines.findIndex((line) => line !== undefined);
+ 	if (firstAnchorIndex === -1) {
+ 		return undefined;
+@@ -285,6 +283,9 @@
+ 		}
+ 	}
+ 
++	// Mixed formats, duplicate Pro anchors, and unknown decorations fail closed.
++	if (isPro && (new Set(parsedLines.filter(Boolean).map((line) => line!.originalLine.slice(0, 5))).size !== parsedLines.filter(Boolean).length ||
++		[...lines.slice(0, firstAnchorIndex), ...lines.slice(lastAnchorIndex + 1)].some((line) => !ANCHORED_READ_INFORMATIONAL_LINE_PATTERN.test(line)))) return undefined;
+ 	const anchoredLines: AnchoredReadLine[] = [];
+ 	for (let index = firstAnchorIndex; index <= lastAnchorIndex; index += 1) {
+ 		const anchoredLine = parsedLines[index];
+@@ -314,10 +315,7 @@
+ }
+ 
+ function renderAnchorSafeReadText(parts: AnchorSafeReadParts, lines: AnchorSafeReadLine[]): string {
+-	return joinReadLines(
+-		[...parts.prefixLines, ...lines.map((line) => line.text), ...parts.suffixLines],
+-		parts.trailingNewline,
+-	);
++	return joinReadLines([...parts.prefixLines, ...lines.map((line) => line.text), ...parts.suffixLines], parts.trailingNewline);
+ }
+ 
+ function remapTransformedContentToAnchorSafeLines(
+@@ -352,32 +350,19 @@
+ 	return remappedLines;
+ }
+ 
+-function truncateAnchorSafeReadLines(lines: AnchorSafeReadLine[], maxChars: number): AnchorSafeReadLine[] {
+-	if (renderAnchorSafeReadBody(lines).length <= maxChars) {
+-		return lines;
+-	}
+-
+-	const marker = "[RTK anchor-safe truncate: remaining anchored read lines omitted to preserve complete anchors]";
+-	const truncatedLines: AnchorSafeReadLine[] = [];
+-	let charCount = 0;
+-
+-	for (let index = 0; index < lines.length; index += 1) {
+-		const line = lines[index]!;
+-		const separatorLength = truncatedLines.length > 0 ? 1 : 0;
+-		const nextCharCount = charCount + separatorLength + line.text.length;
+-		const remainingAfter = lines.length - index - 1;
+-		const markerLength = remainingAfter > 0 ? (nextCharCount > 0 ? 1 : 0) + marker.length : 0;
+-
+-		if (nextCharCount + markerLength > maxChars) {
+-			const markerLine = { text: marker, content: marker };
+-			return truncatedLines.length > 0 ? [...truncatedLines, markerLine] : [markerLine];
+-		}
+-
+-		truncatedLines.push(line);
+-		charCount = nextCharCount;
+-	}
+-
+-	return truncatedLines;
++function truncateAnchorSafeReadLines(
++	lines: AnchorSafeReadLine[],
++	maxChars: number,
++	render: (candidate: AnchorSafeReadLine[]) => string = renderAnchorSafeReadBody,
++): AnchorSafeReadLine[] {
++	if (render(lines).length <= maxChars) return lines;
++	let lower = 0, upper = lines.length;
++	while (lower < upper) {
++		const middle = Math.ceil((lower + upper) / 2);
++		if (render(lines.slice(0, middle)).length <= maxChars) lower = middle;
++		else upper = middle - 1;
++	}
++	return lines.slice(0, lower);
+ }
+ 
+ function compactAnchoredReadText(
+@@ -397,25 +382,26 @@
+ 
+ 	if (
+ 		compaction.sourceCodeFilteringEnabled &&
+-		compaction.sourceCodeFiltering !== "none" &&
+-		shouldApplyReadSourceFiltering(text, config)
++		compaction.sourceCodeFiltering !== "none"
+ 	) {
+ 		const currentSource = lines.map((line) => line.content).join("\n");
+-		const filtered = normalizeTechniqueResult(
+-			filterSourceCode(currentSource, language, compaction.sourceCodeFiltering),
+-			currentSource,
+-		);
+-		const filteredLines = remapTransformedContentToAnchorSafeLines(lines, filtered);
++		const filteredLines = compaction.sourceCodeFiltering === "minimal"
++			? filterMinimalLineIndices(currentSource, language).map((index) => lines[index]!)
++			: remapTransformedContentToAnchorSafeLines(lines, normalizeTechniqueResult(
++				filterSourceCode(currentSource, language, compaction.sourceCodeFiltering), currentSource));
+ 		if (renderAnchorSafeReadBody(filteredLines) !== renderAnchorSafeReadBody(lines)) {
+ 			lines = filteredLines;
+ 			techniques.push(`source:${compaction.sourceCodeFiltering}`);
+ 		}
+ 	}
+ 
+-	if (compaction.smartTruncate.enabled && lines.length > compaction.smartTruncate.maxLines) {
++	if (compaction.smartTruncate.enabled && countLines(renderAnchorSafeReadText(parts, lines)) > compaction.smartTruncate.maxLines) {
+ 		const currentSource = lines.map((line) => line.content).join("\n");
+ 		const compacted = smartTruncate(currentSource, compaction.smartTruncate.maxLines, language);
+-		const compactedLines = remapTransformedContentToAnchorSafeLines(lines, compacted);
++		const originalRows = new Set(lines.map((line) => line.text));
++		const compactedLines = remapTransformedContentToAnchorSafeLines(lines, compacted)
++			.filter((line) => originalRows.has(line.text));
++		while (compactedLines.length > 0 && countLines(renderAnchorSafeReadText(parts, compactedLines)) > compaction.smartTruncate.maxLines) compactedLines.pop();
+ 		if (renderAnchorSafeReadBody(compactedLines) !== renderAnchorSafeReadBody(lines)) {
+ 			lines = compactedLines;
+ 			techniques.push("smart-truncate");
+@@ -423,9 +409,8 @@
+ 	}
+ 
+ 	if (compaction.truncate.enabled && renderAnchorSafeReadText(parts, lines).length > compaction.truncate.maxChars) {
+-		const nonBodyOverhead = renderAnchorSafeReadText(parts, []).length;
+-		const bodyMaxChars = Math.max(1, compaction.truncate.maxChars - nonBodyOverhead);
+-		const truncatedLines = truncateAnchorSafeReadLines(lines, bodyMaxChars);
++		const truncatedLines = truncateAnchorSafeReadLines(lines, compaction.truncate.maxChars,
++			(candidate) => renderAnchorSafeReadText(parts, candidate));
+ 		if (renderAnchorSafeReadBody(truncatedLines) !== renderAnchorSafeReadBody(lines)) {
+ 			lines = truncatedLines;
+ 			techniques.push("truncate");
+@@ -438,9 +423,6 @@
+ 	};
+ }
+ 
+-function formatReadCompactionBanner(techniques: string[]): string {
+-	return `${READ_COMPACTION_BANNER_PREFIX} ${techniques.join(", ")}]`;
+-}
+ 
+ function countLines(text: string): number {
+ 	if (!text) {
+@@ -531,11 +513,6 @@
+ 	return { state, compaction };
+ }
+ 
+-function applyReadCompactionBanner(state: CompactionState): void {
+-	if (state.techniques.length > 0 && !state.text.startsWith(READ_COMPACTION_BANNER_PREFIX)) {
+-		state.text = `${formatReadCompactionBanner(state.techniques)}\n${state.text}`;
+-	}
+-}
+ 
+ function compactBashText(
+ 	text: string,
+@@ -571,17 +548,15 @@
+ 		state.text = anchored.text;
+ 		state.techniques.push(...anchored.techniques);
+ 
+-		applyReadCompactionBanner(state);
+ 
+ 		return { text: state.text, techniques: state.techniques };
+ 	}
+ 
+ 	const language = detectLanguage(filePath);
+-	// Only apply lossy source filtering when a downstream line/char safeguard would otherwise trigger.
++	// Source filtering is opt-in and independent of optional truncation.
+ 	if (
+ 		compaction.sourceCodeFilteringEnabled &&
+-		compaction.sourceCodeFiltering !== "none" &&
+-		shouldApplyReadSourceFiltering(text, config)
++		compaction.sourceCodeFiltering !== "none"
+ 	) {
+ 		applyNullableTechnique(
+ 			state,
+@@ -603,7 +578,6 @@
+ 
+ 	applyTruncation(state, compaction);
+ 
+-	applyReadCompactionBanner(state);
+ 
+ 	return { text: state.text, techniques: state.techniques };
+ }
+--- a/src/techniques/source.ts
++++ b/src/techniques/source.ts
+@@ -124,86 +124,63 @@
+ 	return LANGUAGE_EXTENSIONS[extension] ?? "unknown";
+ }
+ 
++// Be conservative: only delete complete standalone comment lines/blocks.
++// Uncertain multiline literals or mixed code/comment blocks bypass filtering.
++const IMPORTANT_COMMENT = /@ts-|eslint|tslint|biome-|prettier-|SAFETY\s*:|SECURITY\s*:|TODO\b|FIXME\b|HACK\b|XXX\b|istanbul|c8\s+ignore|v8\s+ignore|sourceMappingURL|sourceURL|#__|@__|@license|@preserve|copyright|SPDX|noqa|type\s*:\s*ignore|coding\s*[:=]|pylint|ruff|mypy|fmt\s*:|go:|\+build|rustfmt|clippy|NOLINT|clang-format|fallthrough|falls? through|checkJs|flow\b|reference\s+path/i;
++
+ export function filterMinimal(content: string, language: Language): string {
+-	const patterns = COMMENT_PATTERNS[language];
+ 	const lines = content.split("\n");
+-	const result: string[] = [];
+-	let inBlockComment = false;
+-	let inDocstring = false;
+-	let inUserscriptMetadataBlock = false;
+-	const userscriptMetadataStartPattern = /^\/\/\s*==\s*userscript\s*==$/i;
+-	const userscriptMetadataContentPattern = /^\/\/\s*@\w+/;
+-	const userscriptMetadataEndPattern = /^\/\/\s*==\s*\/userscript\s*==$/i;
++	return filterMinimalLineIndices(content, language).map((index) => lines[index]!).join("\n");
++}
+ 
+-	for (const line of lines) {
++export function filterMinimalLineIndices(content: string, language: Language): number[] {
++	const lines = content.split("\n");
++	const all = () => lines.map((_, index) => index);
++	if (language === "unknown" || /`|\"\"\"|'''|\\\r?\n|\b(?:[bc]?r#*|(?:u8|u|U|L)?R)\"|<\/?[A-Za-z]|<>|<\/>|[\u2028\u2029]|\r(?!\n)|\\u/.test(content)) return all();
++	const patterns = COMMENT_PATTERNS[language];
++	const result: number[] = [];
++	let inUserscript = false;
++	for (let index = 0; index < lines.length; index += 1) {
++		const line = lines[index]!;
+ 		const trimmed = line.trim();
+-		const isUserscriptMetadataStart = userscriptMetadataStartPattern.test(trimmed);
+-		const isUserscriptMetadataContent = userscriptMetadataContentPattern.test(trimmed);
+-		const isUserscriptMetadataEnd = userscriptMetadataEndPattern.test(trimmed);
+-
+-		if (isUserscriptMetadataStart) {
+-			inUserscriptMetadataBlock = true;
+-			result.push(line);
++		if (/^\/\/\s*==\s*userscript\s*==$/i.test(trimmed)) inUserscript = true;
++		if (inUserscript) {
++			result.push(index);
++			if (/^\/\/\s*==\s*\/userscript\s*==$/i.test(trimmed)) inUserscript = false;
+ 			continue;
+ 		}
+-
+-		if (inUserscriptMetadataBlock) {
+-			result.push(line);
+-			if (isUserscriptMetadataEnd) {
+-				inUserscriptMetadataBlock = false;
+-			} else if (isUserscriptMetadataContent) {
+-				// Preserve metadata key/value lines (e.g. // @name) within the userscript block.
+-			}
+-			continue;
+-		}
+-
+-		if (patterns.blockStart && patterns.blockEnd) {
+-			if (
+-				!inDocstring &&
+-				trimmed.includes(patterns.blockStart) &&
+-				!(patterns.docBlockStart && trimmed.startsWith(patterns.docBlockStart))
+-			) {
+-				inBlockComment = true;
+-			}
+-
+-			if (inBlockComment) {
+-				if (trimmed.includes(patterns.blockEnd)) {
+-					inBlockComment = false;
+-				}
+-				continue;
+-			}
+-		}
+-
+-		if (language === "python" && trimmed.startsWith('"""')) {
+-			inDocstring = !inDocstring;
+-			result.push(line);
+-			continue;
+-		}
+-
+-		if (inDocstring) {
+-			result.push(line);
+-			continue;
+-		}
+-
+ 		if (patterns.line && trimmed.startsWith(patterns.line)) {
+-			if (patterns.docLine && trimmed.startsWith(patterns.docLine)) {
+-				result.push(line);
+-			}
++			if (trimmed.startsWith("#!") || trimmed.startsWith("///") || trimmed.startsWith("//!") || IMPORTANT_COMMENT.test(trimmed)) result.push(index);
+ 			continue;
+ 		}
+-
+-		if (trimmed.length === 0) {
+-			result.push("");
++		if (language !== "python" && trimmed.startsWith("/*")) {
++			let end = index;
++			while (end < lines.length && !lines[end]!.includes("*/")) end += 1;
++			if (end === lines.length || lines[end]!.slice(lines[end]!.indexOf("*/") + 2).trim()) return all();
++			const block = lines.slice(index, end + 1);
++			if (block.join("\n").trimStart().slice(2).includes("/*")) return all();
++			if (trimmed.startsWith("/**") || trimmed.startsWith("/*!") || IMPORTANT_COMMENT.test(block.join("\n"))) result.push(...block.map((_, offset) => index + offset));
++			index = end;
+ 			continue;
+ 		}
+-
+-		result.push(line);
++		// Inline block comments and multiline quoted strings need a real lexer.
++		if (trimmed.includes("/*")) return all();
++		let quote: string | undefined;
++		let escaped = false;
++		for (let pos = 0; pos < line.length; pos += 1) {
++			const ch = line[pos]!;
++			if (escaped) { escaped = false; continue; }
++			if (quote) {
++				if (ch === "\\") escaped = true;
++				else if (ch === quote) quote = undefined;
++			} else if (patterns.line && line.startsWith(patterns.line, pos)) break;
++			else if (ch === '"' || ch === "'") quote = ch;
++		}
++		if (quote) return all();
++		if (!trimmed && result.length > 0 && !lines[result[result.length - 1]!]!.trim()) continue;
++		result.push(index);
+ 	}
+-
+-	return result
+-		.join("\n")
+-		.replace(/\n{3,}/g, "\n\n")
+-		.trim();
++	return result;
+ }
+ 
+ export function filterAggressive(content: string, language: Language): string {
+--- a/src/index.ts
++++ b/src/index.ts
+@@ -96,8 +96,7 @@
+ 		compaction.enabled &&
+ 		compaction.readCompaction.enabled &&
+ 		compaction.sourceCodeFilteringEnabled &&
+-		compaction.sourceCodeFiltering !== "none" &&
+-		(compaction.smartTruncate.enabled || compaction.truncate.enabled)
++		compaction.sourceCodeFiltering !== "none" && compaction.sourceCodeFiltering !== "minimal"
+ 	);
+ }
+ 

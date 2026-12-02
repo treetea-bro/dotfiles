@@ -1,0 +1,19 @@
+{
+  "name": "pi-hashline-edit-pro",
+  "version": "7.2.1",
+  "sha256": {
+    "package.json": "164c38b6de4aedc617dcfe0c5d58af27cf1c208043f8ce4d989484da7394000e",
+    "index.ts": "58df79118f6c385878b16e8bfdf4ea0fd9e54b009358cfc5f99dcf55f20917ca",
+    "src/anchor-registry.ts": "9a844f65159f33aaa30e7ba81ec48c24923d1183f9f4c230de6081de65f8ea2d",
+    "src/batch.ts": "7a3037eee23c497eaa44505f0f76d80f9db472bd3f0a77fac8ff72b36ff16262",
+    "src/edit-common.ts": "73fc2929dfba897254ed9110f5c7512ad16e11b1c4a7777082943259ddac0089",
+    "src/replace.ts": "c4eb96f5ce528dc4ca86c3c05df63bbf11cd859bec01892d03663a843141711a",
+    "src/insert.ts": "3ac56f8178d39238f89e84d764bca47c40b2bd7a8bce48cb8c132b77e0067572",
+    "src/replace-match.ts": "8ce87d2ae88fadbd09f71e71082699d7d24130ea8c532327adfe5e4034164c5b",
+    "src/payload-contract.ts": "b57e02f91c1f340571f8d3a50ff9ea1e2cfb6b533faade0fa35096972a66b9ae",
+    "src/utils.ts": "abf06b511acb72663b5feafa11f5a27c778621cdbeef9a715d857492bc094816",
+    "src/file-reader.ts": "c702bba2ba3b559a351641419de3b4d5a3e4ea3348074c89a6af1fc24c98b8ac",
+    "src/hashline/apply.ts": "e5ecab2beedbda35d9b943e841fa5b6adffa75a2ae7a7d7beefa176807ae7d11",
+    "src/hashline/resolve.ts": "3435bceabee9541eeba6d363dd75d7d2cfa1117023fcf738796d767f62e198c3"
+  }
+}

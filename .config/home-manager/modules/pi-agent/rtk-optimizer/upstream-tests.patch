@@ -1,0 +1,97 @@
+--- a/src/output-compactor.test.ts
++++ b/src/output-compactor.test.ts
+@@ -151,7 +151,7 @@
+ 	assert.deepEqual(result.techniques, []);
+ });
+ 
+-runTest("normal read compacts and adds banner when read compaction is enabled", () => {
++runTest("normal read compacts without adding a banner when read compaction is enabled", () => {
+ 	const config = cloneDefaultConfig();
+ 	setReadCompaction(config, true);
+ 	config.outputCompaction.sourceCodeFilteringEnabled = true;
+@@ -173,8 +173,8 @@
+ 	assert.ok(result.techniques.includes("source:minimal"));
+ 
+ 	const compacted = firstTextBlock(result.content);
+-	assert.ok(compacted.startsWith("[RTK compacted output:"));
+-	assert.ok(compacted.includes("source:minimal"));
++	assert.ok(!compacted.includes("[RTK compacted output:"));
++	assert.ok(!compacted.includes("[RTK omitted"));
+ });
+ 
+ runTest("line-anchor read output compacts without corrupting LINE#HASH anchors", () => {
+@@ -205,9 +205,9 @@
+ 	assert.ok(result.techniques.includes("source:minimal"));
+ 
+ 	const compacted = firstTextBlock(result.content);
+-	assert.ok(compacted.startsWith("[RTK compacted output:"));
+-	assert.ok(compacted.includes("source:minimal"));
+-	assert.match(compacted, /\n\s*2#ZP:const value2 = 2;/);
++	assert.ok(!compacted.includes("[RTK compacted output:"));
++	assert.ok(!compacted.includes("[RTK omitted"));
++	assert.match(compacted, /^\s*2#ZP:const value2 = 2;/);
+ 	assert.equal(compacted.includes("#ZP:// comment"), false);
+ 	assertNoPartialHashlineAnchors(compacted);
+ });
+@@ -278,7 +278,7 @@
+ 	assert.ok(result.techniques.includes("source:minimal"));
+ 
+ 	const compacted = firstTextBlock(result.content);
+-	assert.match(compacted, /\n2sr\|const value2 = 2;/);
++	assert.match(compacted, /^2sr\|const value2 = 2;/);
+ 	assert.equal(compacted.includes("|// comment"), false);
+ });
+ 
+@@ -348,7 +348,8 @@
+ 	assert.ok(result.techniques.includes("truncate"));
+ 
+ 	const compacted = firstTextBlock(result.content);
+-	assert.ok(compacted.includes("anchor-safe truncate"));
++	assert.ok(!compacted.includes("[RTK"));
++	assert.ok(compacted.length <= config.outputCompaction.truncate.maxChars);
+ 	assertNoPartialHashlineAnchors(compacted);
+ });
+ 
+@@ -434,7 +435,7 @@
+ 	assert.ok(result.techniques.includes("source:minimal") || result.techniques.includes("smart-truncate"));
+ });
+ 
+-runTest("source file reads skip lossy source filtering when truncation safeguards are not needed", () => {
++runTest("source file reads apply independent source filtering with both truncators disabled", () => {
+ 	const config = cloneDefaultConfig();
+ 	setReadCompaction(config, true);
+ 	config.outputCompaction.sourceCodeFilteringEnabled = true;
+@@ -452,9 +453,10 @@
+ 		config,
+ 	);
+ 
+-	assert.equal(result.changed, false);
+-	assert.deepEqual(result.techniques, []);
+-	assert.equal(firstTextBlock(result.content), "");
++	assert.equal(result.changed, true);
++	assert.deepEqual(result.techniques, ["source:minimal"]);
++	assert.ok(firstTextBlock(result.content).includes("const value119 = 119;"));
++	assert.ok(!firstTextBlock(result.content).includes("// comment"));
+ });
+ 
+ runTest("skill reads stay exact when preserveExactSkillReads is enabled for user skills", () => {
+--- a/src/index.test.ts
++++ b/src/index.test.ts
+@@ -115,7 +115,7 @@
+ 	assert.equal(tracker.remember("alpha"), true);
+ });
+ 
+-runTest("source-filter note injected when source filtering is active", () => {
++runTest("minimal skips source-filter prompt note; aggressive retains it", () => {
+ 	assert.equal(
+ 		shouldInjectSourceFilterTroubleshootingNote(
+ 			configWith({
+@@ -125,7 +125,7 @@
+ 				smartTruncateEnabled: true,
+ 			}),
+ 		),
+-		true,
++		false,
+ 	);
+ 	assert.equal(
+ 		shouldInjectSourceFilterTroubleshootingNote(
