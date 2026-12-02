@@ -137,3 +137,13 @@ The actual Billion Context extension was loaded, and results were captured from 
 `integration-evidence.json` is the complete machine-readable record: actual assistant inputs, model-visible tool results and final saved code. `demo.mjs` renders representative cases from it without rerunning tools. The scratch session workspace is retained but may later be cleaned by the OS; the committed evidence does not depend on that directory remaining present.
 
 The SDK runs the real Pi session/extensions and edit tools with deterministic model transport. **No external LLM provider, interactive TUI, full Home Manager switch, or exhaustive arbitrary-language/build-consumer semantic proof was tested.** Clean Comments is neither used nor installed, so its upstream test suite is not an applicable regression target. See README for maintenance and all conservative skip conditions.
+
+## Home Manager relative-import regression (Pi 1.7.0)
+
+- Reproduced the reported error by passing the installed Home Manager-linked directory as `POLICY_EXTENSION_DIR` to the integration runner. Loading failed before session creation with `Cannot find module './pro-adapter.ts'` from a standalone `hm_…index.ts` store file.
+- Replaced separate file-text outputs with one store directory containing five real sibling files. Home Manager links those files recursively, preserving the existing home directory layout.
+- Built the isolated Home Manager activation derivation and loaded its generated `home-files/.pi/agent/extensions/comment-policy` path directly with the real Pi loader: **28 SDK scenarios passed** on Pi **1.7.0**.
+- Policy unit tests: **23 passed**. Bootstrap tests: **5 passed**.
+- No changes to Pro/RTK/policy runtime logic, no full home switch, and no modification of the user's preexisting `flake.lock` changes.
+
+The ordinary temporary-directory integration tests and a successful Nix build did not expose this deployment bug. The generated-symlink test is now documented separately in README and supported by the runner's `POLICY_EXTENSION_DIR` override.

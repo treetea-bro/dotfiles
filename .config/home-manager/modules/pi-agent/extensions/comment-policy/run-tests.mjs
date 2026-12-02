@@ -21,7 +21,7 @@ globalThis._jiti = jiti;
 process.env.PRO_ROOT = pro;
 process.env.AST_GREP = ast;
 process.env.PI_TEST_ROOT = piRoot;
-process.env.POLICY_STAGE = staged;
+process.env.POLICY_STAGE = process.env.POLICY_EXTENSION_DIR ?? staged;
 process.env.POLICY_SOURCE = here;
 const suite = process.argv.includes('--integration') ? 'integration.test.ts' : 'policy.test.ts';
 if (process.argv.includes('--integration')) {

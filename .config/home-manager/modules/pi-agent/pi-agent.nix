@@ -9,6 +9,14 @@ let
     [ "@pro-root@" "@ast-grep@" "@rtk-root@" ]
     [ proRoot "${pkgs.ast-grep}/bin/ast-grep" "${config.home.homeDirectory}/.pi/agent/npm/node_modules/pi-rtk-optimizer" ]
     (builtins.readFile (commentPolicy + "/${file}"));
+  commentPolicyBundle = pkgs.runCommand "pi-comment-policy" { } ''
+    mkdir -p "$out"
+    cp ${pkgs.writeText "comment-policy-index.ts" (renderPolicy "index.ts")} "$out/index.ts"
+    cp ${pkgs.writeText "comment-policy-pro-adapter.ts" (renderPolicy "pro-adapter.ts")} "$out/pro-adapter.ts"
+    cp ${commentPolicy + "/policy.ts"} "$out/policy.ts"
+    cp ${commentPolicy + "/verify-source.mjs"} "$out/verify-source.mjs"
+    cp ${commentPolicy + "/pro-source.json"} "$out/pro-source.json"
+  '';
 in
 {
   home.packages = lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.libnotify ];
@@ -17,18 +25,17 @@ in
     lib.replaceStrings [ "@pi-notifier@" ] [ notifierPath ]
       (builtins.readFile ./notify.ts);
 
-  home.file.".pi/agent/extensions/comment-policy/index.ts".text = renderPolicy "index.ts";
-  home.file.".pi/agent/extensions/comment-policy/pro-adapter.ts".text = renderPolicy "pro-adapter.ts";
-  home.file.".pi/agent/extensions/comment-policy/policy.ts".source = commentPolicy + "/policy.ts";
-  home.file.".pi/agent/extensions/comment-policy/verify-source.mjs".source = commentPolicy + "/verify-source.mjs";
-  home.file.".pi/agent/extensions/comment-policy/pro-source.json".source = commentPolicy + "/pro-source.json";
+  home.file.".pi/agent/extensions/comment-policy" = {
+    source = commentPolicyBundle;
+    recursive = true;
+  };
 
   home.activation.bootstrapPiEditing = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
     run env PATH=${lib.makeBinPath [ pkgs.nodejs ]}:"$PATH" \
       NPM_BIN=${pkgs.nodejs}/bin/npm RTK_PATCH_BIN=${pkgs.gnupatch}/bin/patch \
       ${pkgs.nodejs}/bin/node ${./bootstrap.mjs} \
       ${lib.escapeShellArg "${config.home.homeDirectory}/.pi/agent/npm"} \
-      ${commentPolicy}/verify-source.mjs ${./rtk-optimizer}/apply.mjs
+      ${commentPolicyBundle}/verify-source.mjs ${./rtk-optimizer}/apply.mjs
   '';
   home.file.".pi/agent/extensions/pi-rtk-optimizer/config.json".text = builtins.toJSON {
     enabled = true;

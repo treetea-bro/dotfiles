@@ -36,7 +36,7 @@ The private Pro adapter is the principal maintenance cost. A Pro upgrade require
 
 ## Home Manager
 
-`../../pi-agent.nix` declares the local extension files, version-pinned Pro/RTK package entries and a single bootstrap activation after Home Manager links are installed. Missing pinned packages are installed before source verification and RTK patching, so a fresh PC does not require launching Pi or switching twice. Source files are generated using `replaceStrings` for store paths and installed as read-only Home Manager links under `~/.pi/agent/extensions/comment-policy/`. The policy has no user configuration or runtime config writes.
+`../../pi-agent.nix` declares the local extension files, version-pinned Pro/RTK package entries and a single bootstrap activation after Home Manager links are installed. Missing pinned packages are installed before source verification and RTK patching, so a fresh PC does not require launching Pi or switching twice. Source files are generated using `replaceStrings` for store paths, copied into one Nix store directory, and installed as read-only Home Manager links under `~/.pi/agent/extensions/comment-policy/` (`recursive = true`). All five real files must remain siblings: separate `home.file.*.text` store files break relative imports when Jiti resolves symlinks. Recursive linking also retains the existing per-file home layout during upgrades. The policy has no user configuration or runtime config writes.
 
 On package reinstall there is no policy patch to reapply: the Home Manager entry point continues to import the installed package and verifies its source on startup. Run the normal Home Manager switch again to validate packages and reapply the RTK patch. Bootstrap installs only missing Pro/RTK packages; it neither updates unrelated extensions nor replaces unknown versions or locally modified source. See [`../../BOOTSTRAP.md`](../../BOOTSTRAP.md) for initial setup and tests.
 
@@ -78,3 +78,14 @@ Clean Comments is not used, so its upstream regression suite is not applicable. 
 - Edited existing comments no longer equal to retained original spans count as newly written comments. Existing comments are exempt from this filter, not forcibly protected from the agent's own deletions or external processes.
 - Newly invented/unrecognized build directives may be removed if they look ordinary. The exception list is conservative but cannot understand every downstream consumer. Known directive/legal/safety fixtures are tested; unknown semantics are not claimed to be universally proven safe.
 - Other future extensions that mutate assistant messages/inputs after this hook require renewed ordering tests. Additional policy instructions are never injected into the system prompt.
+
+## Home Manager symlink regression
+
+The ordinary integration runner renders a temporary source directory; that alone does not validate deployment. After building the isolated activation package with the command in `TEST-RESULTS.md`, load its actual linked files:
+
+```sh
+POLICY_EXTENSION_DIR="/nix/store/<generation>-home-manager-generation/home-files/.pi/agent/extensions/comment-policy" \
+  node modules/pi-agent/extensions/comment-policy/run-tests.mjs --integration
+```
+
+Replace the generation path with the build output. This uses the real Pi loader, not a mock. The test must pass all 28 scenarios through Home Manager's generated symlinks. The previous individual-text deployment reproduces `Cannot find module './pro-adapter.ts'`; the shared-directory deployment passes on Pi 1.7.0. No full Home Manager activation is needed for this test.
