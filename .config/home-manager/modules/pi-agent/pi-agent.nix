@@ -19,7 +19,7 @@ let
   '';
 in
 {
-  home.packages = lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.libnotify ];
+  home.packages = [ pkgs.rtk ] ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.libnotify ];
 
   home.file.".pi/agent/extensions/notify.ts".text =
     lib.replaceStrings [ "@pi-notifier@" ] [ notifierPath ]
