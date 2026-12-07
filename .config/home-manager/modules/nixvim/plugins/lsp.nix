@@ -9,9 +9,9 @@
         servers = {
           rust_analyzer = {
             enable = true;
-            installCargo = true;
-            installRustc = true;
-            installRustfmt = true;
+            installCargo = false;
+            installRustc = false;
+            installRustfmt = false;
           };
           vtsls = {
             enable = true;
