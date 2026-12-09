@@ -28,6 +28,7 @@
     ./osc52.nix
     ./persistence.nix
     ./rainbow-delimiters.nix
+    ./snacks.nix
     ./telescope.nix
     ./treesitter.nix
     ./trouble.nix
