@@ -19,19 +19,20 @@
         return vim.uv.getuid() == 0
       end
 
-      -- 없어진 파일은 arglist에서 빼둔다. 그대로 두면 세션에 $argadd로 남아
-      -- 매번 빈 버퍼로 되살아난다.
-      local function prune_missing_args()
-        for i = vim.fn.argc() - 1, 0, -1 do
+      -- arglist는 세션에 넣지 않는다. 버퍼를 닫아도 arglist에는 남아서
+      -- 세션에 $argadd로 저장되고, 켤 때마다 그 버퍼가 되살아난다.
+      -- 없어진 파일은 빈 버퍼로 살아나므로 버퍼도 지운다.
+      local function clear_args()
+        for i = 0, vim.fn.argc() - 1 do
           local name = vim.fn.argv(i)
           if name ~= "" and vim.fn.filereadable(vim.fn.fnamemodify(name, ":p")) == 0 then
-            vim.cmd("silent! argdelete " .. vim.fn.fnameescape(name))
             local buf = vim.fn.bufnr(name)
             if buf ~= -1 and not vim.bo[buf].modified then
               vim.api.nvim_buf_delete(buf, { force = true })
             end
           end
         end
+        vim.cmd("silent! %argdelete")
       end
 
       -- 세션 저장: neo-tree 버퍼 제거 후 저장
@@ -46,7 +47,7 @@
               vim.api.nvim_buf_delete(buf, { force = true })
             end
           end
-          prune_missing_args()
+          clear_args()
           require("persistence").save()
         end,
       })
@@ -69,7 +70,7 @@
       vim.api.nvim_create_autocmd("User", {
         pattern = "PersistenceLoadPost",
         callback = function()
-          prune_missing_args()
+          clear_args()
           vim.cmd("silent! filetype detect")
           vim.cmd("silent! syntax enable")
         end,
