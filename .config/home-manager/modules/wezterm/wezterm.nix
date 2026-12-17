@@ -7,14 +7,31 @@
       ''
       local wezterm = require("wezterm")
       local config = wezterm.config_builder()
+      local is_windows = wezterm.target_triple:find("windows") ~= nil
+      local home = os.getenv(is_windows and "USERPROFILE" or "HOME")
+      local wezterm_dir = home .. "/.config/wezterm"
       -- config.enable_kitty_keyboard = true
-      config.unix_domains = {
-        {
-          name = "workspace",
-        },
-      }
 
-      config.default_gui_startup_args = { "connect", "workspace" }
+      if is_windows then
+        -- Windows: WSL 도메인을 기본으로 사용 (네이티브 mux/nix 경로 사용 안 함)
+        local wsl_domains = wezterm.default_wsl_domains()
+        for _, dom in ipairs(wsl_domains) do
+          dom.default_prog = {
+            "sh", "-lc",
+            "command -v fish >/dev/null 2>&1 && exec fish --login; [ -x \"$HOME/.nix-profile/bin/fish\" ] && exec \"$HOME/.nix-profile/bin/fish\" --login; exec bash --login",
+          }
+        end
+        config.wsl_domains = wsl_domains
+        config.default_domain = "WSL:Ubuntu-24.04"
+      else
+        config.unix_domains = {
+          {
+            name = "workspace",
+          },
+        }
+        config.default_gui_startup_args = { "connect", "workspace" }
+        config.default_prog = { "${pkgs.fish}/bin/fish", "--login" }
+      end
 
       config.leader = { key = 'l', mods = 'SUPER', timeout_milliseconds = 2000 }
 
@@ -143,7 +160,6 @@
         "bash", "sh", "zsh", "fish", "tmux", "nu", "cmd", "pwsh", "powershell"
       }
 
-      config.default_prog = { "${pkgs.fish}/bin/fish", "--login" }
 
       config.window_padding = { left = 0, right = 0, top = 0, bottom = 0 }
       config.cursor_thickness = "0.1cell"
@@ -196,20 +212,14 @@
       config.underline_position = -6
       config.underline_thickness = "250%"
 
-      local brightness = 1
-      local backgrounds_path = ""
-      local os_type = os.getenv("OS") or os.getenv("OSTYPE")
-      if os_type and os_type:lower():match("windows") then
+      local brightness = 0.35
+      config.text_background_opacity = 0.6
+      if is_windows then
         brightness = 0.5
         config.text_background_opacity = 0.7
-        config.default_domain = "WSL:Ubuntu-24.04"
-        backgrounds_path = os.getenv("USERPROFILE") .. "/.config/wezterm/backgrounds/stars.jpg"
-        config.color_scheme_dirs = { os.getenv("USERPROFILE") .. "/.config/wezterm/colors/PecoArcade.toml" }
-      else
-        brightness = 0.35
-        config.text_background_opacity = 0.6
-        backgrounds_path = os.getenv("HOME") .. "/.config/wezterm/backgrounds/stars.jpg"
       end
+      local backgrounds_path = wezterm_dir .. "/backgrounds/stars.jpg"
+      config.color_scheme_dirs = { wezterm_dir .. "/colors" }
 
       config.color_scheme = "PecoArcade"
       config.background = {
