@@ -7,6 +7,9 @@
   Nix로 설치한 WezTerm/terminal-notifier의 앱 서명 문제에 의존하지 않습니다.
 - 로컬 Linux: Home Manager가 설치한 `libnotify`의 `notify-send` 사용.
   실행 경로를 확장에 직접 넣으므로 새 로그인이나 PATH 설정이 필요 없습니다.
+- 로컬 Windows·WSL: `powershell.exe`(Windows PowerShell 5.1)로 Windows 토스트 알림 전송.
+  WSL은 `WSL_DISTRO_NAME`/`WSL_INTEROP`으로 감지하며, 알림은 "Windows PowerShell"
+  이름으로 표시됩니다. WSL에서는 Windows 드라이브가 `/mnt/c`에 마운트되어 있어야 합니다.
 - SSH: 원격 호스트의 데스크톱 대신 현재 터미널에 OSC 알림 전송.
 - 네이티브 명령 실패·시간 초과: OSC로 대체하고 Pi 안에 경고 표시.
   명령이 성공하면 중복 OSC 알림은 보내지 않습니다.

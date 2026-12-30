@@ -19,7 +19,47 @@ export function notificationSequence(title: string, body: string): string {
 // Home Manager substitutes an absolute executable path when installing this file.
 const notifierPath = "@pi-notifier@";
 
-type Backend = "macos" | "linux" | "terminal";
+type Backend = "macos" | "linux" | "windows" | "terminal";
+
+const toastAppId = "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe";
+
+export function windowsToastArgs(title: string, body: string): string[] {
+	const decode = (text: string) =>
+		`[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(text, "utf8").toString("base64")}'))`;
+	const script = `
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+try {
+	[void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+	$xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
+	$text = $xml.GetElementsByTagName('text')
+	[void]$text.Item(0).AppendChild($xml.CreateTextNode(${decode(title)}))
+	[void]$text.Item(1).AppendChild($xml.CreateTextNode(${decode(body)}))
+	$toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
+	[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('${toastAppId}').Show($toast)
+} catch {
+	[Console]::Error.WriteLine($_.Exception.Message)
+	exit 1
+}
+`;
+	return ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")];
+}
+
+function nativeCommand(backend: Exclude<Backend, "terminal">, title: string, body: string): [string, string[]] {
+	if (backend === "windows") {
+		const command = process.platform === "win32"
+			? "powershell.exe"
+			: "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe";
+		return [command, windowsToastArgs(title, body)];
+	}
+	const command = notifierPath.startsWith("@")
+		? backend === "macos" ? "/usr/bin/osascript" : "notify-send"
+		: notifierPath;
+	const args = backend === "macos"
+		? ["-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv)", "-e", "end run", title, body]
+		: ["--app-name=Pi", "--", title, body];
+	return [command, args];
+}
 
 export function notificationBackend(
 	platform = process.platform,
@@ -28,7 +68,8 @@ export function notificationBackend(
 	// A native notification on the SSH host would not reach the user's desktop.
 	if (env.SSH_CONNECTION || env.SSH_CLIENT || env.SSH_TTY) return "terminal";
 	if (platform === "darwin") return "macos";
-	if (platform === "linux") return "linux";
+	if (platform === "win32") return "windows";
+	if (platform === "linux") return env.WSL_DISTRO_NAME || env.WSL_INTEROP ? "windows" : "linux";
 	return "terminal";
 }
 
@@ -39,15 +80,9 @@ export async function sendNotification(
 ): Promise<{ backend: Backend; warning?: string }> {
 	const backend = notificationBackend();
 	if (backend !== "terminal") {
-		const command = notifierPath.startsWith("@")
-			? backend === "macos" ? "/usr/bin/osascript" : "notify-send"
-			: notifierPath;
-		// Pass text as argv, never interpolate it into AppleScript source.
-		const args = backend === "macos"
-			? ["-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv)", "-e", "end run", title, body]
-			: ["--app-name=Pi", "--", title, body];
+		const [command, args] = nativeCommand(backend, title, body);
 		try {
-			const result = await pi.exec(command, args, { timeout: 5000 });
+			const result = await pi.exec(command, args, { timeout: backend === "windows" ? 15000 : 5000 });
 			if (result.code === 0 && !result.killed) return { backend };
 			const detail = safeText(result.stderr.trim()) || `exit ${result.code}`;
 			process.stdout.write(notificationSequence(title, body));

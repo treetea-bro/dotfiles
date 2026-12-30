@@ -43,7 +43,11 @@ const context = (messages, mode = "tui") => ({
 test("selects a backend automatically, including every SSH marker", () => {
 	assert.equal(notificationBackend("darwin", {}), "macos");
 	assert.equal(notificationBackend("linux", {}), "linux");
-	assert.equal(notificationBackend("win32", {}), "terminal");
+	assert.equal(notificationBackend("win32", {}), "windows");
+	assert.equal(notificationBackend("linux", { WSL_DISTRO_NAME: "Ubuntu" }), "windows");
+	assert.equal(notificationBackend("linux", { WSL_INTEROP: "/run/WSL/1_interop" }), "windows");
+	assert.equal(notificationBackend("linux", { WSL_DISTRO_NAME: "Ubuntu", SSH_TTY: "/dev/pts/0" }), "terminal");
+	assert.equal(notificationBackend("freebsd", {}), "terminal");
 	for (const marker of ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"]) {
 		assert.equal(notificationBackend("linux", { [marker]: "present" }), "terminal");
 	}
@@ -64,6 +68,30 @@ for (const [platform, command, expectedArgs] of [
 			const result = await sendNotification(pi, "Title", "Body");
 			assert.equal(result.warning, undefined);
 			assert.deepEqual(calls, [[command, expectedArgs, { timeout: 5000 }]]);
+			assert.deepEqual(output, []);
+		});
+	});
+}
+
+for (const [name, platform, env, command] of [
+	["WSL", "linux", { WSL_DISTRO_NAME: "Ubuntu" }, "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"],
+	["win32", "win32", {}, "powershell.exe"],
+]) {
+	test(`${name}: PowerShell toast receives text only as base64`, async () => {
+		await withRuntime(platform, env, async (output) => {
+			const calls = [];
+			const { pi } = fakePi(async (...args) => {
+				calls.push(args);
+				return { code: 0, stderr: "", killed: false };
+			});
+			const title = "제목'; exit 9 #";
+			assert.deepEqual(await sendNotification(pi, title, "본문"), { backend: "windows" });
+			assert.equal(calls.length, 1);
+			assert.equal(calls[0][0], command);
+			const script = Buffer.from(calls[0][1].at(-1), "base64").toString("utf16le");
+			assert.ok(!script.includes(title));
+			assert.ok(script.includes(Buffer.from(title).toString("base64")));
+			assert.ok(script.includes(Buffer.from("본문").toString("base64")));
 			assert.deepEqual(output, []);
 		});
 	});
