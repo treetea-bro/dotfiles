@@ -18,7 +18,7 @@
         for _, dom in ipairs(wsl_domains) do
           dom.default_prog = {
             "sh", "-lc",
-            "command -v fish >/dev/null 2>&1 && exec fish --login; [ -x \"$HOME/.nix-profile/bin/fish\" ] && exec \"$HOME/.nix-profile/bin/fish\" --login; exec bash --login",
+            "[ -x \"$HOME/.nix-profile/bin/fish\" ] && exec \"$HOME/.nix-profile/bin/fish\" --login; command -v fish >/dev/null 2>&1 && exec fish --login; exec bash --login",
           }
         end
         config.wsl_domains = wsl_domains
